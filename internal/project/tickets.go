@@ -1,7 +1,6 @@
 package project
 
 import (
-	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -11,10 +10,9 @@ import (
 
 	"github.com/techdufus/openkanban/internal/board"
 	"github.com/techdufus/openkanban/internal/config"
+	"github.com/techdufus/openkanban/internal/storage"
 )
 
-// ticketsDir returns the directory for ticket storage.
-// Falls back to current working directory on ConfigDir error.
 func ticketsDir() string {
 	dir, err := config.ConfigDir()
 	if err != nil {
@@ -22,41 +20,54 @@ func ticketsDir() string {
 	}
 	return filepath.Join(dir, "tickets")
 }
-const ticketsFile = "tickets.json"
 
 type TicketStore struct {
-	ProjectID string                           `json:"project_id"`
-	Tickets   map[board.TicketID]*board.Ticket `json:"tickets"`
-	UpdatedAt time.Time                        `json:"updated_at"`
+	ProjectID string
+	Tickets   map[board.TicketID]*board.Ticket
+	UpdatedAt time.Time
 
 	repoPath string
+	mdStore  *storage.MarkdownTaskStore
 }
 
 func NewTicketStore(projectID, repoPath string) *TicketStore {
+	tasksBaseDir, err := storage.TasksBaseDir()
+	if err != nil {
+		tasksBaseDir = ""
+	}
+
+	var mdStore *storage.MarkdownTaskStore
+	if tasksBaseDir != "" {
+		mdStore = storage.NewMarkdownTaskStore(tasksBaseDir)
+	}
+
 	return &TicketStore{
 		ProjectID: projectID,
 		Tickets:   make(map[board.TicketID]*board.Ticket),
 		UpdatedAt: time.Now(),
 		repoPath:  repoPath,
+		mdStore:   mdStore,
 	}
 }
 
 func LoadTicketStore(project *Project) (*TicketStore, error) {
 	store := NewTicketStore(project.ID, project.RepoPath)
 
-	// Check for migration from old location
-	oldPath := filepath.Join(project.RepoPath, ".openkanban", "tickets.json")
-	newPath := store.filePath()
-
-	// Ensure tickets directory exists
-	if err := os.MkdirAll(ticketsDir(), 0755); err != nil {
-		return nil, err
+	// Ensure tasks directory exists
+	tasksBaseDir, err := storage.TasksBaseDir()
+	if err != nil {
+		return nil, fmt.Errorf("get tasks base dir: %w", err)
+	}
+	if err := os.MkdirAll(tasksBaseDir, 0755); err != nil {
+		return nil, fmt.Errorf("create tasks dir: %w", err)
 	}
 
-	// Migration: if old exists and new doesn't, migrate
+	// Check for legacy JSON migration from old in-repo location
+	oldPath := filepath.Join(project.RepoPath, ".openkanban", "tickets.json")
 	if _, err := os.Stat(oldPath); err == nil {
+		configDir, _ := config.ConfigDir()
+		newPath := filepath.Join(configDir, "tickets", store.ProjectID+".json")
 		if _, err := os.Stat(newPath); os.IsNotExist(err) {
-			// Old exists, new doesn't - migrate
 			data, readErr := os.ReadFile(oldPath)
 			if readErr == nil {
 				if writeErr := os.WriteFile(newPath, data, 0644); writeErr == nil {
@@ -66,50 +77,65 @@ func LoadTicketStore(project *Project) (*TicketStore, error) {
 		}
 	}
 
-	// Load from new location
-	data, err := os.ReadFile(newPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return store, nil
+	// Load from markdown files
+	if store.mdStore != nil {
+		tickets, err := store.mdStore.List()
+		if err != nil {
+			log.Printf("Warning: error reading markdown tasks: %v", err)
+		} else {
+			for _, t := range tickets {
+				if t.ProjectID == project.ID {
+					store.Tickets[t.ID] = t
+				}
+			}
 		}
-		return nil, err
 	}
 
-	if err := json.Unmarshal(data, store); err != nil {
-		return nil, err
+	// Also load from legacy JSON as fallback
+	configDir, _ := config.ConfigDir()
+	if configDir != "" {
+		legacyStore := storage.NewLegacyJSONTicketStore(configDir)
+		jsonTickets, err := legacyStore.LoadProject(project.ID)
+		if err != nil {
+			log.Printf("Warning: error reading legacy tickets: %v", err)
+		} else {
+			for _, t := range jsonTickets {
+				if _, exists := store.Tickets[t.ID]; !exists {
+					store.Tickets[t.ID] = t
+				}
+			}
+		}
 	}
 
-	if store.Tickets == nil {
-		store.Tickets = make(map[board.TicketID]*board.Ticket)
-	}
 	store.repoPath = project.RepoPath
-
 	return store, nil
 }
 
-func (s *TicketStore) filePath() string {
-	return filepath.Join(ticketsDir(), s.ProjectID+".json")
-}
-
 func (s *TicketStore) Save() error {
-	dir := ticketsDir()
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
+	if s.mdStore == nil {
+		return fmt.Errorf("no markdown store available")
 	}
 
 	s.UpdatedAt = time.Now()
 
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
+	for _, ticket := range s.Tickets {
+		existing, err := s.mdStore.Get(ticket.ID)
+		if err != nil && err != board.ErrTicketNotFound {
+			return fmt.Errorf("check existing task %s: %w", ticket.ID, err)
+		}
+
+		if existing == nil {
+			if err := s.mdStore.Create(ticket); err != nil {
+				return fmt.Errorf("create task %s: %w", ticket.ID, err)
+			}
+		} else {
+			if err := s.mdStore.Update(ticket); err != nil {
+				return fmt.Errorf("update task %s: %w", ticket.ID, err)
+			}
+		}
 	}
 
-	path := s.filePath()
-	tmpPath := path + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
-		return err
-	}
-	return os.Rename(tmpPath, path)
+	return nil
 }
 
 func (s *TicketStore) Add(ticket *board.Ticket) {
@@ -130,6 +156,12 @@ func (s *TicketStore) Delete(id board.TicketID) error {
 		return board.ErrTicketNotFound
 	}
 	delete(s.Tickets, id)
+
+	if s.mdStore != nil {
+		if err := s.mdStore.Delete(id); err != nil {
+			log.Printf("Warning: failed to delete task files for %s: %v", id, err)
+		}
+	}
 	return nil
 }
 
@@ -332,24 +364,23 @@ func (g *GlobalTicketStore) RemoveProject(id string) error {
 		return ErrProjectNotFound
 	}
 
-	// Archive ticket file before removing
-	srcPath := filepath.Join(ticketsDir(), id+".json")
-	if _, err := os.Stat(srcPath); err == nil {
-		archivedDir := filepath.Join(ticketsDir(), "archived")
-		if err := os.MkdirAll(archivedDir, 0755); err != nil {
-			return err
+	// Archive task markdown directories
+	if store, ok := g.ticketStores[id]; ok {
+		for ticketID := range store.Tickets {
+			taskDir, err := storage.TaskDir(ticketID)
+			if err != nil {
+				continue
+			}
+			// Just remove the task directory on project removal
+			os.RemoveAll(taskDir)
 		}
+	}
 
-		dstPath := filepath.Join(archivedDir, id+".json")
-		// If archived file already exists, append timestamp
-		if _, err := os.Stat(dstPath); err == nil {
-			dstPath = filepath.Join(archivedDir, fmt.Sprintf("%s_%d.json", id, time.Now().Unix()))
-		}
-
-		if err := os.Rename(srcPath, dstPath); err != nil {
-			return err
-		}
-		log.Printf("Archived tickets to %s", dstPath)
+	// Also archive legacy JSON if it exists
+	configDir, _ := config.ConfigDir()
+	if configDir != "" {
+		legacy := storage.NewLegacyJSONTicketStore(configDir)
+		legacy.ArchiveProject(id)
 	}
 
 	delete(g.projects, id)

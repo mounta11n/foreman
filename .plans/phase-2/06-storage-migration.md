@@ -2,7 +2,7 @@
 title: "Phase 2 — Storage-Migration (JSON → Markdown) + Popup-Formular entschlacken"
 depends_on:
   - 00-repo-rebase
-status: proposed
+status: done
 ---
 
 # Phase 2 — Storage-Migration + Popup-Formular
@@ -99,15 +99,15 @@ entschlacken, da beide am Task-Schema hängen.
 
 ## Akzeptanzkriterien
 
-- [ ] Neue Tasks werden als `.foreman/tasks/<id>/task.md` angelegt.
-- [ ] Bestehende JSON-Tasks werden beim ersten Start (oder per
+- [x] Neue Tasks werden als `.foreman/tasks/<id>/task.md` angelegt.
+- [x] Bestehende JSON-Tasks werden beim ersten Start (oder per
       `foreman migrate tasks`) verlustfrei ins neue Schema
       überführt; alte Datei liegt unter `.foreman/_legacy/`.
-- [ ] `go test ./internal/storage/...` deckt Roundtrip
+- [x] `go test ./internal/storage/...` deckt Roundtrip
       (Schreiben → Lesen) ab.
-- [ ] Popup-Formular zeigt nur noch die drei Kern-Felder; visuell
+- [x] Popup-Formular zeigt nur noch die drei Kern-Felder; visuell
       ruhiger, alle Felder in einem Viewport ohne Scrollen sichtbar.
-- [ ] Git-Diffs beim Editieren eines Tasks sind minimal
+- [x] Git-Diffs beim Editieren eines Tasks sind minimal
       (Frontmatter-Sortierung stabil).
 
 ## Out of scope

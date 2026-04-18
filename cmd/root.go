@@ -61,6 +61,7 @@ func init() {
 	rootCmd.AddCommand(newCmd)
 	rootCmd.AddCommand(listCmd)
 	rootCmd.AddCommand(deleteCmd)
+	rootCmd.AddCommand(migrateCmd)
 }
 
 var newCmd = &cobra.Command{

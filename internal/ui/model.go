@@ -51,13 +51,10 @@ const (
 
 	formFieldTitle       = 0
 	formFieldDescription = 1
-	formFieldBranch      = 2
-	formFieldLabels      = 3
-	formFieldPriority    = 4
-	formFieldWorktree    = 5
-	formFieldAgent       = 6
-	formFieldBlockedBy   = 7
-	formFieldProject     = 8
+	formFieldLabels      = 2
+	formFieldProject     = 3
+
+	formFieldCount = 4
 )
 
 type Model struct {
@@ -104,29 +101,14 @@ type Model struct {
 
 	titleInput         textinput.Model
 	descInput          textarea.Model
-	branchInput        textinput.Model
 	labelsInput        textinput.Model
-	ticketPriority     int
-	ticketUseWorktree  bool
-	ticketAgent        string
-	agentListIndex     int
 	projectInput       textinput.Model
 	ticketFormField    int
 	editingTicketID    board.TicketID
-	branchLocked       bool
-	agentLocked        bool
 	selectedProject    *project.Project
 	projectListIndex   int
 	showAddProjectForm bool
 	addProjectPath     textinput.Model
-
-	blockerCandidates  []*board.Ticket
-	selectedBlockers   map[board.TicketID]bool
-	blockerListIndex   int
-	blockerFilterInput textinput.Model
-
-	formScrollOffset int
-	formFieldLines   map[int]int
 
 	notification string
 	notifyTime   time.Time
@@ -167,11 +149,6 @@ func NewModel(cfg *config.Config, globalStore *project.GlobalTicketStore, projec
 	di.SetHeight(4)
 	di.ShowLineNumbers = false
 
-	bi := textinput.New()
-	bi.Placeholder = "Auto-generated from title..."
-	bi.CharLimit = 100
-	bi.Width = 40
-
 	li := textinput.New()
 	li.Placeholder = "bug, urgent, frontend (comma-separated)"
 	li.CharLimit = 200
@@ -196,11 +173,6 @@ func NewModel(cfg *config.Config, globalStore *project.GlobalTicketStore, projec
 	ap.CharLimit = 256
 	ap.Width = 40
 
-	bf := textinput.New()
-	bf.Placeholder = "Filter tickets..."
-	bf.CharLimit = 100
-	bf.Width = 30
-
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 
@@ -222,38 +194,33 @@ func NewModel(cfg *config.Config, globalStore *project.GlobalTicketStore, projec
 
 	theme := cfg.GetTheme()
 	m := &Model{
-		config:             cfg,
-		theme:              theme,
-		colors:             newUIColors(theme),
-		globalStore:        globalStore,
-		projectRegistry:    projectRegistry,
-		columns:            board.DefaultColumns(),
-		filterProjectIDs:   make(map[string]bool),
-		worktreeMgrs:       worktreeMgrs,
-		agentMgr:           agentMgr,
-		opencodeServer:     opencodeServer,
-		mode:               ModeNormal,
-		titleInput:         ti,
-		descInput:          di,
-		branchInput:        bi,
-		labelsInput:        li,
-		ticketPriority:     3,
-		projectInput:       pi,
-		settingsInput:      si,
-		filterInput:        fi,
-		addProjectPath:     ap,
-		blockerFilterInput: bf,
-		selectedBlockers:   make(map[board.TicketID]bool),
-		formFieldLines:     make(map[int]int),
-		spinner:            sp,
-		panes:              make(map[board.TicketID]*terminal.Pane),
-		statusDetector:     agent.NewStatusDetector(),
-		selectedProject:    selectedProject,
-		sidebarVisible:     cfg.UI.SidebarVisible,
-		sidebarWidth:       24,
-		hoverColumn:        -1,
-		hoverTicket:        -1,
-		updateChecker:      updateChecker,
+		config:           cfg,
+		theme:            theme,
+		colors:           newUIColors(theme),
+		globalStore:      globalStore,
+		projectRegistry:  projectRegistry,
+		columns:          board.DefaultColumns(),
+		filterProjectIDs: make(map[string]bool),
+		worktreeMgrs:     worktreeMgrs,
+		agentMgr:         agentMgr,
+		opencodeServer:   opencodeServer,
+		mode:             ModeNormal,
+		titleInput:       ti,
+		descInput:        di,
+		labelsInput:      li,
+		projectInput:     pi,
+		settingsInput:    si,
+		filterInput:      fi,
+		addProjectPath:   ap,
+		spinner:          sp,
+		panes:            make(map[board.TicketID]*terminal.Pane),
+		statusDetector:   agent.NewStatusDetector(),
+		selectedProject:  selectedProject,
+		sidebarVisible:   cfg.UI.SidebarVisible,
+		sidebarWidth:     24,
+		hoverColumn:      -1,
+		hoverTicket:      -1,
+		updateChecker:    updateChecker,
 	}
 	if filterProjectID != "" {
 		m.filterProjectIDs[filterProjectID] = true
@@ -1013,18 +980,6 @@ func (m *Model) handleAgentViewMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleTicketFormMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
-	switch msg.Button {
-	case tea.MouseButtonWheelUp:
-		m.formScrollOffset -= 3
-		if m.formScrollOffset < 0 {
-			m.formScrollOffset = 0
-		}
-		return m, nil
-	case tea.MouseButtonWheelDown:
-		m.formScrollOffset += 3
-		return m, nil
-	}
-
 	formWidth := 50
 	formLeft := (m.width - formWidth) / 2
 	formRight := formLeft + formWidth
@@ -1043,12 +998,8 @@ func (m *Model) handleTicketFormMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	case relY >= 6 && relY <= 9:
 		clickedField = formFieldDescription
 	case relY >= 11 && relY <= 13:
-		clickedField = formFieldBranch
-	case relY >= 15 && relY <= 17:
 		clickedField = formFieldLabels
-	case relY >= 19 && relY <= 21:
-		clickedField = formFieldPriority
-	case relY >= 23:
+	case relY >= 15:
 		clickedField = formFieldProject
 	}
 
@@ -1059,7 +1010,7 @@ func (m *Model) handleTicketFormMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 
 		if clickedField == formFieldProject && !m.showAddProjectForm {
 			projects := m.globalStore.Projects()
-			projectRelY := relY - 24
+			projectRelY := relY - 16
 			if projectRelY >= 0 && projectRelY <= len(projects) {
 				m.projectListIndex = projectRelY
 				if projectRelY == len(projects) {
@@ -1081,10 +1032,6 @@ func (m *Model) handleTicketFormMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		m.titleInput, cmd = m.titleInput.Update(msg)
 	case formFieldDescription:
 		m.descInput, cmd = m.descInput.Update(msg)
-	case formFieldBranch:
-		if !m.branchLocked {
-			m.branchInput, cmd = m.branchInput.Update(msg)
-		}
 	case formFieldLabels:
 		m.labelsInput, cmd = m.labelsInput.Update(msg)
 	}
@@ -1106,7 +1053,6 @@ func (m *Model) handleTicketForm(msg tea.KeyMsg, isEdit bool) (tea.Model, tea.Cm
 		m.mode = ModeNormal
 		m.blurAllFormFields()
 		m.editingTicketID = ""
-		m.branchLocked = false
 		m.showAddProjectForm = false
 		return m, nil
 
@@ -1146,7 +1092,6 @@ func (m *Model) handleTicketForm(msg tea.KeyMsg, isEdit bool) (tea.Model, tea.Cm
 		m.mode = ModeNormal
 		m.blurAllFormFields()
 		m.editingTicketID = ""
-		m.branchLocked = false
 		return m, nil
 	}
 
@@ -1156,22 +1101,8 @@ func (m *Model) handleTicketForm(msg tea.KeyMsg, isEdit bool) (tea.Model, tea.Cm
 		m.titleInput, cmd = m.titleInput.Update(msg)
 	case formFieldDescription:
 		m.descInput, cmd = m.descInput.Update(msg)
-	case formFieldBranch:
-		if !m.branchLocked {
-			m.branchInput, cmd = m.branchInput.Update(msg)
-		}
 	case formFieldLabels:
 		m.labelsInput, cmd = m.labelsInput.Update(msg)
-	case formFieldPriority:
-		cmd = m.handlePriorityNav(msg)
-	case formFieldWorktree:
-		cmd = m.handleWorktreeToggle(msg)
-	case formFieldAgent:
-		if !m.agentLocked {
-			cmd = m.handleAgentNav(msg)
-		}
-	case formFieldBlockedBy:
-		cmd = m.handleBlockerNav(msg)
 	case formFieldProject:
 		if m.showAddProjectForm {
 			m.addProjectPath, cmd = m.addProjectPath.Update(msg)
@@ -1180,58 +1111,6 @@ func (m *Model) handleTicketForm(msg tea.KeyMsg, isEdit bool) (tea.Model, tea.Cm
 		}
 	}
 	return m, cmd
-}
-
-func (m *Model) handlePriorityNav(msg tea.KeyMsg) tea.Cmd {
-	switch msg.String() {
-	case "j", "down", "l", "right":
-		m.ticketPriority++
-		if m.ticketPriority > 5 {
-			m.ticketPriority = 1
-		}
-	case "k", "up", "h", "left":
-		m.ticketPriority--
-		if m.ticketPriority < 1 {
-			m.ticketPriority = 5
-		}
-	case "1", "2", "3", "4", "5":
-		m.ticketPriority = int(msg.String()[0] - '0')
-	}
-	return nil
-}
-
-func (m *Model) handleWorktreeToggle(msg tea.KeyMsg) tea.Cmd {
-	switch msg.String() {
-	case " ", "enter", "h", "l", "left", "right":
-		m.ticketUseWorktree = !m.ticketUseWorktree
-	case "y", "Y":
-		m.ticketUseWorktree = true
-	case "n", "N":
-		m.ticketUseWorktree = false
-	}
-	return nil
-}
-
-func (m *Model) handleAgentNav(msg tea.KeyMsg) tea.Cmd {
-	agents := m.getAgentNames()
-	if len(agents) == 0 {
-		return nil
-	}
-
-	switch msg.String() {
-	case "j", "down", "l", "right":
-		m.agentListIndex++
-		if m.agentListIndex >= len(agents) {
-			m.agentListIndex = 0
-		}
-	case "k", "up", "h", "left":
-		m.agentListIndex--
-		if m.agentListIndex < 0 {
-			m.agentListIndex = len(agents) - 1
-		}
-	}
-	m.ticketAgent = agents[m.agentListIndex]
-	return nil
 }
 
 func (m *Model) handleProjectListNav(msg tea.KeyMsg) tea.Cmd {
@@ -1261,93 +1140,6 @@ func (m *Model) handleProjectListNav(msg tea.KeyMsg) tea.Cmd {
 	}
 
 	return nil
-}
-
-func (m *Model) handleBlockerNav(msg tea.KeyMsg) tea.Cmd {
-	visibleCandidates := m.getFilteredBlockerCandidates()
-
-	switch msg.Type {
-	case tea.KeyDown, tea.KeyCtrlN:
-		if len(visibleCandidates) > 0 {
-			m.blockerListIndex++
-			if m.blockerListIndex >= len(visibleCandidates) {
-				m.blockerListIndex = 0
-			}
-		}
-		return nil
-	case tea.KeyUp, tea.KeyCtrlP:
-		if len(visibleCandidates) > 0 {
-			m.blockerListIndex--
-			if m.blockerListIndex < 0 {
-				m.blockerListIndex = len(visibleCandidates) - 1
-			}
-		}
-		return nil
-	case tea.KeySpace, tea.KeyEnter:
-		if m.blockerListIndex < len(visibleCandidates) {
-			ticket := visibleCandidates[m.blockerListIndex]
-			if m.selectedBlockers[ticket.ID] {
-				delete(m.selectedBlockers, ticket.ID)
-			} else {
-				m.selectedBlockers[ticket.ID] = true
-			}
-		}
-		return nil
-	}
-
-	var cmd tea.Cmd
-	m.blockerFilterInput, cmd = m.blockerFilterInput.Update(msg)
-
-	newVisible := m.getFilteredBlockerCandidates()
-	if m.blockerListIndex >= len(newVisible) && len(newVisible) > 0 {
-		m.blockerListIndex = len(newVisible) - 1
-	} else if len(newVisible) == 0 {
-		m.blockerListIndex = 0
-	}
-
-	return cmd
-}
-
-func (m *Model) getFilteredBlockerCandidates() []*board.Ticket {
-	filterVal := m.blockerFilterInput.Value()
-	if filterVal == "" {
-		return m.blockerCandidates
-	}
-
-	var visible []*board.Ticket
-	for _, t := range m.blockerCandidates {
-		if strings.Contains(strings.ToLower(t.Title), strings.ToLower(filterVal)) {
-			visible = append(visible, t)
-		}
-	}
-	return visible
-}
-
-func (m *Model) initBlockerCandidates(excludeTicketID board.TicketID) {
-	m.blockerCandidates = nil
-	for _, ticket := range m.globalStore.All() {
-		if ticket.ID == excludeTicketID {
-			continue
-		}
-		if ticket.Status == board.StatusArchived {
-			continue
-		}
-		m.blockerCandidates = append(m.blockerCandidates, ticket)
-	}
-	sort.Slice(m.blockerCandidates, func(i, j int) bool {
-		return m.blockerCandidates[i].Title < m.blockerCandidates[j].Title
-	})
-}
-
-func (m *Model) collectSelectedBlockers() []board.TicketID {
-	var blockers []board.TicketID
-	for id := range m.selectedBlockers {
-		blockers = append(blockers, id)
-	}
-	sort.Slice(blockers, func(i, j int) bool {
-		return string(blockers[i]) < string(blockers[j])
-	})
-	return blockers
 }
 
 func (m *Model) confirmDeleteProject(p *project.Project) {
@@ -1465,24 +1257,13 @@ func (m *Model) nextFormField(isEdit bool) *Model {
 	m.blurAllFormFields()
 	m.ticketFormField++
 
-	maxField := formFieldBlockedBy
+	maxField := formFieldLabels
 	if !isEdit {
 		maxField = formFieldProject
 	}
 
-	for {
-		if m.ticketFormField > maxField {
-			m.ticketFormField = formFieldTitle
-		}
-		if m.ticketFormField == formFieldBranch && m.branchLocked {
-			m.ticketFormField++
-			continue
-		}
-		if m.ticketFormField == formFieldAgent && m.agentLocked {
-			m.ticketFormField++
-			continue
-		}
-		break
+	if m.ticketFormField > maxField {
+		m.ticketFormField = formFieldTitle
 	}
 	m.focusCurrentField()
 	return m
@@ -1492,24 +1273,13 @@ func (m *Model) prevFormField(isEdit bool) *Model {
 	m.blurAllFormFields()
 	m.ticketFormField--
 
-	maxField := formFieldBlockedBy
+	maxField := formFieldLabels
 	if !isEdit {
 		maxField = formFieldProject
 	}
 
-	for {
-		if m.ticketFormField < formFieldTitle {
-			m.ticketFormField = maxField
-		}
-		if m.ticketFormField == formFieldBranch && m.branchLocked {
-			m.ticketFormField--
-			continue
-		}
-		if m.ticketFormField == formFieldAgent && m.agentLocked {
-			m.ticketFormField--
-			continue
-		}
-		break
+	if m.ticketFormField < formFieldTitle {
+		m.ticketFormField = maxField
 	}
 	m.focusCurrentField()
 	return m
@@ -1518,9 +1288,7 @@ func (m *Model) prevFormField(isEdit bool) *Model {
 func (m *Model) blurAllFormFields() {
 	m.titleInput.Blur()
 	m.descInput.Blur()
-	m.branchInput.Blur()
 	m.labelsInput.Blur()
-	m.blockerFilterInput.Blur()
 	m.projectInput.Blur()
 }
 
@@ -1530,16 +1298,8 @@ func (m *Model) focusCurrentField() {
 		m.titleInput.Focus()
 	case formFieldDescription:
 		m.descInput.Focus()
-	case formFieldBranch:
-		m.branchInput.Focus()
 	case formFieldLabels:
 		m.labelsInput.Focus()
-	case formFieldPriority:
-		break
-	case formFieldWorktree:
-		break
-	case formFieldBlockedBy:
-		m.blockerFilterInput.Focus()
 	case formFieldProject:
 		m.projectInput.Focus()
 	}
@@ -1558,30 +1318,17 @@ func (m *Model) saveTicketForm(isEdit bool) (tea.Model, tea.Cmd) {
 	}
 
 	desc := strings.TrimSpace(m.descInput.Value())
-	branchName := strings.TrimSpace(m.branchInput.Value())
-	if branchName == "" {
-		branchName = m.generateBranchNameFromTitle(title, m.selectedProject)
-	}
+	branchName := m.generateBranchNameFromTitle(title, m.selectedProject)
 
 	labels := m.parseLabels(m.labelsInput.Value())
-
-	blockedBy := m.collectSelectedBlockers()
 
 	if isEdit && m.editingTicketID != "" {
 		ticket, _ := m.globalStore.Get(m.editingTicketID)
 		if ticket != nil {
 			ticket.Title = title
 			ticket.Description = desc
-			if !m.branchLocked {
-				ticket.BranchName = branchName
-			}
+			ticket.BranchName = branchName
 			ticket.Labels = labels
-			ticket.Priority = m.ticketPriority
-			ticket.UseWorktree = m.ticketUseWorktree
-			if !m.agentLocked {
-				ticket.AgentType = m.ticketAgent
-			}
-			ticket.BlockedBy = blockedBy
 			ticket.Touch()
 			m.saveTicket(ticket)
 			m.refreshColumnTickets()
@@ -1592,10 +1339,6 @@ func (m *Model) saveTicketForm(isEdit bool) (tea.Model, tea.Cmd) {
 		ticket.Description = desc
 		ticket.BranchName = branchName
 		ticket.Labels = labels
-		ticket.Priority = m.ticketPriority
-		ticket.UseWorktree = m.ticketUseWorktree
-		ticket.AgentType = m.ticketAgent
-		ticket.BlockedBy = blockedBy
 		ticket.Status = m.columns[m.activeColumn].Status
 		m.globalStore.Add(ticket)
 		m.refreshColumnTickets()
@@ -1607,7 +1350,6 @@ func (m *Model) saveTicketForm(isEdit bool) (tea.Model, tea.Cmd) {
 	m.mode = ModeNormal
 	m.blurAllFormFields()
 	m.editingTicketID = ""
-	m.branchLocked = false
 	return m, nil
 }
 
@@ -2122,8 +1864,6 @@ func (m *Model) createNewTicket() (tea.Model, tea.Cmd) {
 	m.mode = ModeCreateTicket
 	m.ticketFormField = formFieldTitle
 	m.editingTicketID = ""
-	m.branchLocked = false
-	m.agentLocked = false
 	m.showAddProjectForm = false
 
 	if len(m.filterProjectIDs) == 1 {
@@ -2148,21 +1888,9 @@ func (m *Model) createNewTicket() (tea.Model, tea.Cmd) {
 		}
 	}
 
-	m.ticketAgent = m.getDefaultAgent()
-	m.agentListIndex = m.getAgentIndex(m.ticketAgent)
-
 	m.titleInput.Reset()
 	m.descInput.Reset()
-	m.branchInput.Reset()
 	m.labelsInput.Reset()
-	m.ticketPriority = 3
-	m.ticketUseWorktree = true
-
-	m.initBlockerCandidates("")
-	m.selectedBlockers = make(map[board.TicketID]bool)
-	m.blockerListIndex = 0
-	m.blockerFilterInput.Reset()
-	m.formScrollOffset = 0
 
 	m.blurAllFormFields()
 	m.titleInput.Focus()
@@ -2179,37 +1907,10 @@ func (m *Model) editTicket() (tea.Model, tea.Cmd) {
 	m.mode = ModeEditTicket
 	m.ticketFormField = formFieldTitle
 	m.editingTicketID = ticket.ID
-	m.branchLocked = ticket.WorktreePath != ""
-	m.agentLocked = ticket.AgentSpawnedAt != nil
 	m.selectedProject = m.globalStore.GetProjectForTicket(ticket)
 	m.titleInput.SetValue(ticket.Title)
 	m.descInput.SetValue(ticket.Description)
-	if ticket.BranchName != "" {
-		m.branchInput.SetValue(ticket.BranchName)
-	} else if m.selectedProject != nil {
-		m.branchInput.SetValue(m.generateBranchNameFromTitle(ticket.Title, m.selectedProject))
-	}
 	m.labelsInput.SetValue(strings.Join(ticket.Labels, ", "))
-	m.ticketPriority = ticket.Priority
-	if m.ticketPriority < 1 || m.ticketPriority > 5 {
-		m.ticketPriority = 3
-	}
-	m.ticketUseWorktree = ticket.UseWorktree
-	if ticket.AgentType != "" {
-		m.ticketAgent = ticket.AgentType
-	} else {
-		m.ticketAgent = m.getDefaultAgent()
-	}
-	m.agentListIndex = m.getAgentIndex(m.ticketAgent)
-
-	m.initBlockerCandidates(ticket.ID)
-	m.selectedBlockers = make(map[board.TicketID]bool)
-	for _, blockerID := range ticket.BlockedBy {
-		m.selectedBlockers[blockerID] = true
-	}
-	m.blockerListIndex = 0
-	m.blockerFilterInput.Reset()
-	m.formScrollOffset = 0
 
 	m.blurAllFormFields()
 	m.titleInput.Focus()

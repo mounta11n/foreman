@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 	"time"
 
@@ -804,16 +803,6 @@ func (m *Model) renderSpawning() string {
 	)
 }
 
-const formOverhead = 10 // border(2) + padding(2) + title+blanks(3) + footer+blanks(3)
-
-func (m *Model) formViewportHeight() int {
-	available := m.height - formOverhead
-	if available < 10 {
-		available = 10
-	}
-	return available
-}
-
 func (m *Model) renderTicketForm() string {
 	isEdit := m.mode == ModeEditTicket
 	formTitle := "New Ticket"
@@ -829,58 +818,23 @@ func (m *Model) renderTicketForm() string {
 
 	labelStyle := lipgloss.NewStyle().Foreground(m.colors.subtext)
 	activeLabelStyle := lipgloss.NewStyle().Foreground(m.colors.info).Bold(true)
-	lockedStyle := lipgloss.NewStyle().Foreground(m.colors.muted).Italic(true)
-	descriptionStyle := lipgloss.NewStyle().Foreground(m.colors.muted).Italic(true)
 
 	titleLabel := labelStyle
 	descLabel := labelStyle
-	branchLabel := labelStyle
 	labelsLabel := labelStyle
-	priorityLabel := labelStyle
-	worktreeLabel := labelStyle
-	agentLabel := labelStyle
-	blockerLabel := labelStyle
 	projectLabel := labelStyle
-
-	fieldStartLines := make(map[int]int)
-	currentLine := 0
 
 	switch m.ticketFormField {
 	case formFieldTitle:
 		titleLabel = activeLabelStyle
 	case formFieldDescription:
 		descLabel = activeLabelStyle
-	case formFieldBranch:
-		branchLabel = activeLabelStyle
 	case formFieldLabels:
 		labelsLabel = activeLabelStyle
-	case formFieldPriority:
-		priorityLabel = activeLabelStyle
-	case formFieldWorktree:
-		worktreeLabel = activeLabelStyle
-	case formFieldAgent:
-		agentLabel = activeLabelStyle
-	case formFieldBlockedBy:
-		blockerLabel = activeLabelStyle
 	case formFieldProject:
 		projectLabel = activeLabelStyle
 	}
 
-	var branchField string
-	var branchDesc string
-	if m.branchLocked {
-		branchLabel = lockedStyle
-		branchField = lockedStyle.Render(m.branchInput.Value() + " (locked)")
-		branchDesc = descriptionStyle.Render("Branch is locked after worktree creation")
-	} else {
-		branchField = m.branchInput.View()
-		branchDesc = descriptionStyle.Render("Auto-generated from title if left empty")
-	}
-
-	priorityField := m.renderPrioritySelector()
-	worktreeField := m.renderWorktreeSelector()
-	agentField := m.renderAgentSelector()
-	blockerField := m.renderBlockerSelector()
 	projectField := m.renderProjectSelector()
 
 	titleCharCount := fmt.Sprintf("%d/100", len(m.titleInput.Value()))
@@ -895,187 +849,47 @@ func (m *Model) renderTicketForm() string {
 	focusIndicator := lipgloss.NewStyle().Foreground(m.colors.info).Render("▸ ")
 	noFocus := "  "
 
-	titleFocus, descFocus, branchFocus, labelsFocus, priorityFocus, worktreeFocus, agentFocus, blockerFocus, projectFocus := noFocus, noFocus, noFocus, noFocus, noFocus, noFocus, noFocus, noFocus, noFocus
+	titleFocus, descFocus, labelsFocus, projectFocus := noFocus, noFocus, noFocus, noFocus
 	switch m.ticketFormField {
 	case formFieldTitle:
 		titleFocus = focusIndicator
 	case formFieldDescription:
 		descFocus = focusIndicator
-	case formFieldBranch:
-		branchFocus = focusIndicator
 	case formFieldLabels:
 		labelsFocus = focusIndicator
-	case formFieldPriority:
-		priorityFocus = focusIndicator
-	case formFieldWorktree:
-		worktreeFocus = focusIndicator
-	case formFieldAgent:
-		agentFocus = focusIndicator
-	case formFieldBlockedBy:
-		blockerFocus = focusIndicator
 	case formFieldProject:
 		projectFocus = focusIndicator
 	}
 
 	var lines []string
-	fieldEndLines := make(map[int]int)
 
-	fieldStartLines[formFieldTitle] = currentLine
 	lines = append(lines, titleFocus+titleLabel.Render("Title")+"  "+titleCharStyle.Render(titleCharCount))
-	lines = append(lines, "  "+descriptionStyle.Render("Brief summary of the task"))
 	lines = append(lines, "  "+m.titleInput.View())
 	lines = append(lines, "")
-	fieldEndLines[formFieldTitle] = len(lines) - 1
-	currentLine = len(lines)
 
-	fieldStartLines[formFieldDescription] = currentLine
 	lines = append(lines, descFocus+descLabel.Render("Description"))
-	lines = append(lines, "  "+descriptionStyle.Render("Details, context, or acceptance criteria"))
 	descLines := strings.Split(m.descInput.View(), "\n")
 	for _, dl := range descLines {
 		lines = append(lines, "  "+dl)
 	}
 	lines = append(lines, "")
-	fieldEndLines[formFieldDescription] = len(lines) - 1
-	currentLine = len(lines)
 
-	fieldStartLines[formFieldBranch] = currentLine
-	lines = append(lines, branchFocus+branchLabel.Render("Branch"))
-	lines = append(lines, "  "+branchDesc)
-	lines = append(lines, "  "+branchField)
-	lines = append(lines, "")
-	fieldEndLines[formFieldBranch] = len(lines) - 1
-	currentLine = len(lines)
-
-	fieldStartLines[formFieldLabels] = currentLine
-	lines = append(lines, labelsFocus+labelsLabel.Render("Labels"))
-	lines = append(lines, "  "+descriptionStyle.Render("Comma-separated tags (e.g. bug, urgent)"))
+	lines = append(lines, labelsFocus+labelsLabel.Render("Tags"))
 	lines = append(lines, "  "+m.labelsInput.View())
 	lines = append(lines, "")
-	fieldEndLines[formFieldLabels] = len(lines) - 1
-	currentLine = len(lines)
-
-	fieldStartLines[formFieldPriority] = currentLine
-	lines = append(lines, priorityFocus+priorityLabel.Render("Priority"))
-	lines = append(lines, "  "+descriptionStyle.Render("1 = highest, 5 = lowest"))
-	lines = append(lines, "  "+priorityField)
-	lines = append(lines, "")
-	fieldEndLines[formFieldPriority] = len(lines) - 1
-	currentLine = len(lines)
-
-	fieldStartLines[formFieldWorktree] = currentLine
-	lines = append(lines, worktreeFocus+worktreeLabel.Render("Worktree"))
-	lines = append(lines, "  "+descriptionStyle.Render("Use isolated worktree or work in main repo"))
-	lines = append(lines, "  "+worktreeField)
-	lines = append(lines, "")
-	fieldEndLines[formFieldWorktree] = len(lines) - 1
-	currentLine = len(lines)
-
-	fieldStartLines[formFieldAgent] = currentLine
-	lines = append(lines, agentFocus+agentLabel.Render("Agent"))
-	lines = append(lines, "  "+descriptionStyle.Render("AI agent to use for this ticket"))
-	lines = append(lines, "  "+agentField)
-	lines = append(lines, "")
-	fieldEndLines[formFieldAgent] = len(lines) - 1
-	currentLine = len(lines)
-
-	fieldStartLines[formFieldBlockedBy] = currentLine
-	lines = append(lines, blockerFocus+blockerLabel.Render("Blocked By"))
-	lines = append(lines, "  "+descriptionStyle.Render("Tickets that must complete before this one"))
-	blockerLines := strings.Split(blockerField, "\n")
-	for _, bl := range blockerLines {
-		lines = append(lines, "  "+bl)
-	}
-	fieldEndLines[formFieldBlockedBy] = len(lines) - 1
-	currentLine = len(lines)
 
 	if !isEdit {
-		lines = append(lines, "")
-		currentLine = len(lines)
-		fieldStartLines[formFieldProject] = currentLine
 		lines = append(lines, projectFocus+projectLabel.Render("Project"))
-		lines = append(lines, "  "+descriptionStyle.Render("Repository where this ticket belongs"))
 		projectLines := strings.Split(projectField, "\n")
 		for _, pl := range projectLines {
 			lines = append(lines, "  "+pl)
 		}
-		fieldEndLines[formFieldProject] = len(lines) - 1
 	}
 
-	m.formFieldLines = fieldStartLines
-
-	viewportHeight := m.formViewportHeight()
-	totalLines := len(lines)
-	needsScroll := totalLines > viewportHeight
-
-	if needsScroll {
-		startLine, hasStart := fieldStartLines[m.ticketFormField]
-		endLine, hasEnd := fieldEndLines[m.ticketFormField]
-		if hasStart && hasEnd {
-			fieldHeight := endLine - startLine + 1
-			effectiveViewport := viewportHeight - 2
-
-			if fieldHeight <= effectiveViewport {
-				if endLine >= m.formScrollOffset+effectiveViewport {
-					m.formScrollOffset = endLine - effectiveViewport + 1
-				}
-				if startLine < m.formScrollOffset {
-					m.formScrollOffset = startLine
-				}
-			} else {
-				m.formScrollOffset = startLine
-			}
-		}
-		maxOffset := totalLines - viewportHeight
-		if maxOffset < 0 {
-			maxOffset = 0
-		}
-		if m.formScrollOffset > maxOffset {
-			m.formScrollOffset = maxOffset
-		}
-		if m.formScrollOffset < 0 {
-			m.formScrollOffset = 0
-		}
-	} else {
-		m.formScrollOffset = 0
-	}
-
-	var visibleLines []string
-	scrollIndicatorStyle := lipgloss.NewStyle().Foreground(m.colors.info).Bold(true)
-
-	hasAboveIndicator := needsScroll && m.formScrollOffset > 0
-	hasBelowIndicator := needsScroll && m.formScrollOffset+viewportHeight < totalLines
-
-	availableForContent := viewportHeight
-	if hasAboveIndicator {
-		availableForContent--
-	}
-	if hasBelowIndicator {
-		availableForContent--
-	}
-
-	endLine := m.formScrollOffset + availableForContent
-	if endLine > totalLines {
-		endLine = totalLines
-	}
-
-	if hasAboveIndicator {
-		visibleLines = append(visibleLines, scrollIndicatorStyle.Render(fmt.Sprintf("  ▲ %d more above", m.formScrollOffset)))
-	}
-
-	for i := m.formScrollOffset; i < endLine; i++ {
-		visibleLines = append(visibleLines, lines[i])
-	}
-
-	if hasBelowIndicator {
-		belowCount := totalLines - endLine
-		visibleLines = append(visibleLines, scrollIndicatorStyle.Render(fmt.Sprintf("  ▼ %d more below", belowCount)))
-	}
-
-	content := titleStyle.Render("◈ "+formTitle) + "\n\n" + strings.Join(visibleLines, "\n")
+	content := titleStyle.Render("◈ "+formTitle) + "\n\n" + strings.Join(lines, "\n")
 
 	footerHints := lipgloss.NewStyle().Foreground(m.colors.info).Render("[Tab]") + m.dimStyle().Render(" Next  ") +
-		lipgloss.NewStyle().Foreground(m.colors.success).Render("[Ctrl+S]") + m.dimStyle().Render(" "+actionText+"  ") +
+		lipgloss.NewStyle().Foreground(m.colors.success).Render("[Ctrl+S/Enter]") + m.dimStyle().Render(" "+actionText+"  ") +
 		lipgloss.NewStyle().Foreground(m.colors.muted).Render("[Esc]") + m.dimStyle().Render(" Cancel")
 	content += "\n\n  " + footerHints
 
@@ -1090,177 +904,6 @@ func (m *Model) renderTicketForm() string {
 		Padding(1, 2).
 		Width(formWidth).
 		Render(content)
-}
-
-func (m *Model) renderPrioritySelector() string {
-	priorities := []struct {
-		level int
-		label string
-		color lipgloss.Color
-	}{
-		{1, "Critical", m.colors.err},
-		{2, "High", lipgloss.Color("#fab387")},
-		{3, "Medium", m.colors.warning},
-		{4, "Low", m.colors.primary},
-		{5, "Lowest", m.colors.muted},
-	}
-
-	var parts []string
-	for _, p := range priorities {
-		style := lipgloss.NewStyle().Foreground(p.color)
-		if m.ticketPriority == p.level {
-			style = style.Bold(true).Background(m.colors.surface).Padding(0, 1)
-			parts = append(parts, style.Render(fmt.Sprintf("● %s", p.label)))
-		} else {
-			parts = append(parts, style.Render(fmt.Sprintf("○ %d", p.level)))
-		}
-	}
-
-	hint := ""
-	if m.ticketFormField == formFieldPriority {
-		hint = "  " + m.dimStyle().Render("← → or 1-5")
-	}
-
-	return strings.Join(parts, "  ") + hint
-}
-
-func (m *Model) renderWorktreeSelector() string {
-	worktreeStyle := lipgloss.NewStyle().Foreground(m.colors.success)
-	mainRepoStyle := lipgloss.NewStyle().Foreground(m.colors.warning)
-
-	var worktreeOption, mainOption string
-	if m.ticketUseWorktree {
-		worktreeStyle = worktreeStyle.Bold(true).Background(m.colors.surface).Padding(0, 1)
-		worktreeOption = worktreeStyle.Render("● Worktree")
-		mainOption = mainRepoStyle.Render("○ Main Repo")
-	} else {
-		mainRepoStyle = mainRepoStyle.Bold(true).Background(m.colors.surface).Padding(0, 1)
-		worktreeOption = worktreeStyle.Render("○ Worktree")
-		mainOption = mainRepoStyle.Render("● Main Repo")
-	}
-
-	hint := ""
-	if m.ticketFormField == formFieldWorktree {
-		hint = "  " + m.dimStyle().Render("Space to toggle")
-	}
-
-	return worktreeOption + "  " + mainOption + hint
-}
-
-func (m *Model) renderAgentSelector() string {
-	agents := m.getAgentNames()
-	if len(agents) == 0 {
-		return m.dimStyle().Render("No agents configured")
-	}
-
-	var parts []string
-	for _, agent := range agents {
-		style := lipgloss.NewStyle().Foreground(m.colors.primary)
-		if m.ticketAgent == agent {
-			style = style.Bold(true).Background(m.colors.surface).Padding(0, 1)
-			parts = append(parts, style.Render("● "+agent))
-		} else {
-			parts = append(parts, style.Render("○ "+agent))
-		}
-	}
-
-	hint := ""
-	if m.ticketFormField == formFieldAgent && !m.agentLocked {
-		hint = "  " + m.dimStyle().Render("← → to select")
-	} else if m.agentLocked {
-		hint = "  " + m.dimStyle().Render("(locked - agent already spawned)")
-	}
-
-	return strings.Join(parts, "  ") + hint
-}
-
-func (m *Model) renderBlockerSelector() string {
-	if len(m.blockerCandidates) == 0 {
-		return m.dimStyle().Render("No other tickets available")
-	}
-
-	if m.ticketFormField != formFieldBlockedBy {
-		count := len(m.selectedBlockers)
-		if count == 0 {
-			return m.dimStyle().Render("None selected")
-		}
-		var names []string
-		for id := range m.selectedBlockers {
-			if t, _ := m.globalStore.Get(id); t != nil {
-				name := t.Title
-				if len(name) > 20 {
-					name = name[:18] + ".."
-				}
-				names = append(names, name)
-			}
-		}
-		sort.Strings(names)
-		return lipgloss.NewStyle().Foreground(m.colors.info).Render(strings.Join(names, ", "))
-	}
-
-	var lines []string
-	lines = append(lines, m.blockerFilterInput.View())
-	lines = append(lines, "")
-
-	visibleCandidates := m.getFilteredBlockerCandidates()
-	maxVisible := 5
-
-	for i, ticket := range visibleCandidates {
-		if i >= maxVisible {
-			remaining := len(visibleCandidates) - maxVisible
-			lines = append(lines, m.dimStyle().Render(fmt.Sprintf("  ... and %d more", remaining)))
-			break
-		}
-
-		name := ticket.Title
-		if len(name) > 30 {
-			name = name[:28] + ".."
-		}
-
-		proj := m.globalStore.GetProjectForTicket(ticket)
-		projName := ""
-		if proj != nil {
-			projName = proj.Name
-			if len(projName) > 10 {
-				projName = projName[:8] + ".."
-			}
-		}
-
-		isSelected := m.selectedBlockers[ticket.ID]
-		isHovered := i == m.blockerListIndex
-
-		checkbox := "[ ] "
-		checkboxStyle := lipgloss.NewStyle().Foreground(m.colors.muted)
-		if isSelected {
-			checkbox = "[✓] "
-			checkboxStyle = lipgloss.NewStyle().Foreground(m.colors.success).Bold(true)
-		}
-
-		cursor := "  "
-		nameStyle := lipgloss.NewStyle().Foreground(m.colors.text)
-		projStyle := lipgloss.NewStyle().Foreground(m.colors.muted)
-
-		if isHovered {
-			cursor = lipgloss.NewStyle().Foreground(m.colors.info).Render("▸ ")
-			nameStyle = nameStyle.Bold(true).Foreground(m.colors.info)
-			projStyle = projStyle.Foreground(m.colors.subtext)
-		}
-
-		line := cursor + checkboxStyle.Render(checkbox) + nameStyle.Render(name)
-		if projName != "" {
-			line += "  " + projStyle.Render("❨"+projName+"❩")
-		}
-		lines = append(lines, line)
-	}
-
-	if len(visibleCandidates) == 0 {
-		lines = append(lines, m.dimStyle().Render("No matching tickets"))
-	}
-
-	lines = append(lines, "")
-	lines = append(lines, m.dimStyle().Render("↑↓ navigate  Space/Enter toggle  Tab next"))
-
-	return strings.Join(lines, "\n")
 }
 
 func (m *Model) renderWithOverlay(overlay string) string {
