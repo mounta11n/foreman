@@ -46,6 +46,44 @@ direkt darauf aufsetzen kann.)
 - Keine Zeitangaben.
 - Offene Fragen in einem abschließenden Abschnitt *Offene Punkte*.
 
+## Ausführungs-Workflow
+
+### Branch-Schema
+
+- Schema: `plan/NN-slug`, z. B. `plan/05-diff-view`, `plan/07-notifications`.
+- Basis: immer aktuelles `origin/main`.
+- Ein Branch pro Plan; keine Bündelung mehrerer Pläne.
+
+### Workflow pro Plan
+
+1. **Plan-Mode (Kilo)**: Plan-Datei prüfen, Branch-Name und -Basis festlegen, `plan_exit` → User.
+2. **Code-Mode (Agent)**: Branch auschecken, Plan umsetzen, Tests (`make test-unit`, `make test-integration`, `make lint`), committen und pushen. Status im Frontmatter auf `done` setzen.
+3. **Plan-Mode (Kilo, Review)**: `git diff main...plan/NN-slug` lesen, Akzeptanzkriterien prüfen. OK → Merge-Empfehlung; Nacharbeit → Feedback, zurück in Code-Mode.
+
+### Merge-Strategie
+
+- `--no-ff` Merge-Commit pro Plan: `git merge --no-ff plan/NN-slug -m "merge: plan NN — <title>"`
+- Keine GitHub-PRs; rein lokaler Review.
+- Branch nach Merge löschen: `git branch -d plan/NN-slug && git push origin --delete plan/NN-slug`
+
+### Commit-Konvention (verpflichtend für Code-Mode)
+
+Format (Conventional Commits):
+
+```
+<type>(<scope>): <kurzbeschreibung>
+
+<body, optional>
+
+Plan: .plans/phase-X/NN-slug.md
+```
+
+Regeln:
+- Keine AI-Attribution (`Co-Authored-By:` o. Ä.) — konsistent mit Upstream.
+- `Plan:`-Zeile im Body ist **verpflichtend**.
+- Kein `--amend` auf bereits gepushte Commits.
+- Kein Force-Push auf `main`.
+
 ## Zusatzpunkte aus der Nutzungs-Erfahrung mit OpenKanban
 
 | Thema | Behandelt in |
