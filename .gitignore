@@ -12,6 +12,9 @@ openkanban
 .DS_Store
 Thumbs.db
 
+# Kilo node_modules
+.kilo/node_modules/
+
 # Test/coverage
 coverage.out
 *.test

@@ -1,4 +1,15 @@
-# OpenKanban
+# foreman
+
+Zentrale Dokumente:
+- docs/CONVERSATION.md — Ursprüngliche Konzeption und Brainstorming
+- .plans/README.md     — Phasen-Übersicht und Detailpläne
+
+Agentic backend: opencode (Subprocess). vibe ist derzeit nicht
+kompatibel und kommt später.
+
+---
+
+# OpenKanban (upstream)
 
 **Generated:** 2026-01-03 | **Commit:** 6418109 | **Branch:** main
 
