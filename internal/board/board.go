@@ -49,8 +49,9 @@ func NewTicketID() TicketID {
 type TicketStatus string
 
 const (
-	StatusBacklog    TicketStatus = "backlog"
+	StatusTodo       TicketStatus = "todo"
 	StatusInProgress TicketStatus = "in_progress"
+	StatusReview     TicketStatus = "review"
 	StatusDone       TicketStatus = "done"
 	StatusArchived   TicketStatus = "archived"
 )
@@ -103,7 +104,7 @@ func NewTicket(title, projectID string) *Ticket {
 		ID:          NewTicketID(),
 		ProjectID:   projectID,
 		Title:       title,
-		Status:      StatusBacklog,
+		Status:      StatusTodo,
 		AgentStatus: AgentNone,
 		UseWorktree: true,
 		Priority:    3,
@@ -141,8 +142,9 @@ type Column struct {
 
 func DefaultColumns() []Column {
 	return []Column{
-		{ID: "backlog", Name: "Backlog", Status: StatusBacklog, Color: "#89b4fa", Limit: 0},
+		{ID: "todo", Name: "Todo", Status: StatusTodo, Color: "#89b4fa", Limit: 0},
 		{ID: "in-progress", Name: "In Progress", Status: StatusInProgress, Color: "#f9e2af", Limit: 3},
+		{ID: "review", Name: "Review", Status: StatusReview, Color: "#cba6f7", Limit: 5},
 		{ID: "done", Name: "Done", Status: StatusDone, Color: "#a6e3a1", Limit: 0},
 	}
 }

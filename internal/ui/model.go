@@ -134,6 +134,9 @@ type Model struct {
 	sidebarWidth   int
 
 	updateChecker *update.Checker
+
+	statusWatcher  *board.StatusWatcher
+	statusWatchers map[board.TicketID]*board.StatusWatcher
 }
 
 func NewModel(cfg *config.Config, globalStore *project.GlobalTicketStore, projectRegistry *project.ProjectRegistry, agentMgr *agent.Manager, opencodeServer *agent.OpencodeServer, filterProjectID string, updateChecker *update.Checker) *Model {
@@ -221,6 +224,7 @@ func NewModel(cfg *config.Config, globalStore *project.GlobalTicketStore, projec
 		hoverColumn:      -1,
 		hoverTicket:      -1,
 		updateChecker:    updateChecker,
+		statusWatchers:   make(map[board.TicketID]*board.StatusWatcher),
 	}
 	if filterProjectID != "" {
 		m.filterProjectIDs[filterProjectID] = true
@@ -244,8 +248,17 @@ func (m *Model) Init() tea.Cmd {
 		tickAgentStatus(m.agentMgr.StatusPollInterval()),
 		m.spinner.Tick,
 		m.checkForUpdates(),
+		m.startStatusWatcher(),
 	)
 }
+
+func (m *Model) startStatusWatcher() tea.Cmd {
+	return tea.Tick(500*time.Millisecond, func(t time.Time) tea.Msg {
+		return statusCheckMsg{}
+	})
+}
+
+type statusCheckMsg struct{}
 
 func (m *Model) checkForUpdates() tea.Cmd {
 	if m.updateChecker == nil {
@@ -443,6 +456,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notify(fmt.Sprintf("Update %s available: %s", msg.LatestVersion, result.UpdateHint()))
 		}
 		return m, nil
+
+	case statusCheckMsg:
+		return m, m.checkForStatusChanges()
+
+	case statusChangedMsg:
+		return m.handleStatusChanged(msg)
 	}
 
 	return m, nil
@@ -2497,9 +2516,11 @@ func (m *Model) ticketMatchesFilter(t *board.Ticket) bool {
 
 func (m *Model) nextStatus(current board.TicketStatus) board.TicketStatus {
 	switch current {
-	case board.StatusBacklog:
+	case board.StatusTodo:
 		return board.StatusInProgress
 	case board.StatusInProgress:
+		return board.StatusReview
+	case board.StatusReview:
 		return board.StatusDone
 	default:
 		return current
@@ -2509,17 +2530,71 @@ func (m *Model) nextStatus(current board.TicketStatus) board.TicketStatus {
 func (m *Model) previousStatus(current board.TicketStatus) board.TicketStatus {
 	switch current {
 	case board.StatusDone:
+		return board.StatusReview
+	case board.StatusReview:
 		return board.StatusInProgress
 	case board.StatusInProgress:
-		return board.StatusBacklog
+		return board.StatusTodo
 	default:
 		return current
+	}
+}
+
+func (m *Model) handleStatusChanged(msg statusChangedMsg) (tea.Model, tea.Cmd) {
+	ticket, _ := m.globalStore.Get(msg.ticketID)
+	if ticket == nil {
+		return m, nil
+	}
+
+	if msg.newStatus != "" {
+		m.globalStore.Move(ticket.ID, msg.newStatus)
+		m.refreshColumnTickets()
+		m.notify("Moved to " + string(msg.newStatus))
+	}
+
+	return m, nil
+}
+
+func (m *Model) checkForStatusChanges() tea.Cmd {
+	return func() tea.Msg {
+		for ticketID, watcher := range m.statusWatchers {
+			newStatus, err := board.ParseStatusFromFile(watcher.Path())
+			if err != nil {
+				continue
+			}
+			if newStatus != "" && newStatus != watcher.LastStatus {
+				hasQuestions := board.ExtractQuestionsFromContent(watcher.Path())
+				watcher.LastStatus = newStatus
+				return statusChangedMsg{
+					ticketID:     ticketID,
+					newStatus:    newStatus,
+					hasQuestions: hasQuestions,
+				}
+			}
+		}
+		return nil
 	}
 }
 
 func (m *Model) notify(msg string) {
 	m.notification = msg
 	m.notifyTime = time.Now()
+}
+
+func (m *Model) hasQuestions(ticket *board.Ticket) bool {
+	proj := m.globalStore.GetProjectForTicket(ticket)
+	if proj == nil {
+		return false
+	}
+
+	foremanPath := filepath.Dir(proj.RepoPath)
+	statusPath := filepath.Join(foremanPath, "tasks", string(ticket.ID), "status.md")
+	content, err := os.ReadFile(statusPath)
+	if err != nil {
+		return false
+	}
+
+	return board.ExtractQuestionsFromContent(string(content))
 }
 
 func (m *Model) saveTicket(ticket *board.Ticket) {
@@ -2714,6 +2789,12 @@ type spawnReadyMsg struct {
 type spawnErrorMsg struct {
 	ticketID board.TicketID
 	err      string
+}
+
+type statusChangedMsg struct {
+	ticketID     board.TicketID
+	newStatus    board.TicketStatus
+	hasQuestions bool
 }
 
 func tickAgentStatus(d time.Duration) tea.Cmd {

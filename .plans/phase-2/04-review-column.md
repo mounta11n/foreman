@@ -3,7 +3,7 @@ title: "Phase 2 — Review-Spalte + UX-Polish (Farben, Auto-Transitions)"
 depends_on:
   - 00-repo-rebase
   - 06-storage-migration
-status: proposed
+status: done
 ---
 
 # Phase 2 — Review-Spalte + UX-Polish

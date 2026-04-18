@@ -228,8 +228,9 @@ func (m *Model) renderColumn(col board.Column, tickets []*board.Ticket, isActive
 	headerColor := m.columnColor(col.Status)
 
 	columnIcons := map[board.TicketStatus]string{
-		board.StatusBacklog:    "📋",
+		board.StatusTodo:       "📋",
 		board.StatusInProgress: "⚡",
+		board.StatusReview:     "🔍",
 		board.StatusDone:       "✅",
 	}
 	icon := columnIcons[col.Status]
@@ -296,7 +297,7 @@ func (m *Model) renderColumn(col board.Column, tickets []*board.Ticket, isActive
 	if len(tickets) == 0 {
 		emptyIcon := "○"
 		emptyText := "Drag or Space to move here"
-		if col.Status == board.StatusBacklog {
+		if col.Status == board.StatusTodo {
 			emptyIcon = "+"
 			emptyText = "Press n to add a ticket"
 		} else if col.Status == board.StatusDone {
@@ -415,6 +416,18 @@ func (m *Model) renderTicket(ticket *board.Ticket, isSelected, isHovered bool, w
 	}
 	if depBadge != "" {
 		headerParts = append(headerParts, depBadge)
+	}
+
+	var questionBadge string
+	if ticket.Status == board.StatusReview && m.hasQuestions(ticket) {
+		questionBadge = lipgloss.NewStyle().
+			Foreground(m.colors.warning).
+			Bold(true).
+			Render("?")
+	}
+
+	if questionBadge != "" {
+		headerParts = append(headerParts, questionBadge)
 	}
 	if sessionBadge != "" {
 		headerParts = append(headerParts, sessionBadge)
@@ -1516,10 +1529,12 @@ func (m *Model) dimStyle() lipgloss.Style {
 
 func (m *Model) columnColor(status board.TicketStatus) lipgloss.Color {
 	switch status {
-	case board.StatusBacklog:
+	case board.StatusTodo:
 		return m.colors.primary
 	case board.StatusInProgress:
 		return m.colors.warning
+	case board.StatusReview:
+		return m.colors.secondary
 	case board.StatusDone:
 		return m.colors.success
 	default:

@@ -228,6 +228,9 @@ func (s *LegacyJSONTicketStore) LoadProject(projectID string) ([]*board.Ticket, 
 
 	var tickets []*board.Ticket
 	for _, t := range store.Tickets {
+		if t.Status == "backlog" {
+			t.Status = "todo"
+		}
 		tickets = append(tickets, t)
 	}
 	return tickets, nil

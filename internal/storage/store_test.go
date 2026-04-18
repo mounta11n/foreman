@@ -16,7 +16,7 @@ func TestRenderParseTaskMD_Roundtrip(t *testing.T) {
 		ID:        board.TicketID("test-123"),
 		ProjectID: "project-1",
 		Title:     "Test Task",
-		Status:    board.StatusBacklog,
+		Status:    board.StatusTodo,
 		Worktree:  ".foreman/worktrees/test-123",
 		Agent:     "opencode",
 		Base:      "main",
@@ -241,7 +241,7 @@ func TestMarkdownTaskStore_MultipleTasks(t *testing.T) {
 
 	for i := 0; i < 5; i++ {
 		ticket := board.NewTicket("Task "+string(rune('A'+i)), "project-1")
-		ticket.Status = board.StatusBacklog
+		ticket.Status = board.StatusTodo
 		if err := store.Create(ticket); err != nil {
 			t.Fatalf("Create task %d error: %v", i, err)
 		}
@@ -280,8 +280,8 @@ func TestLegacyJSONTicketStore_LoadProject(t *testing.T) {
 	if tickets[0].Title != "Old Ticket" {
 		t.Errorf("Title = %q; want %q", tickets[0].Title, "Old Ticket")
 	}
-	if tickets[0].Status != board.StatusBacklog {
-		t.Errorf("Status = %q; want %q", tickets[0].Status, board.StatusBacklog)
+	if tickets[0].Status != board.StatusTodo {
+		t.Errorf("Status = %q; want %q", tickets[0].Status, board.StatusTodo)
 	}
 }
 

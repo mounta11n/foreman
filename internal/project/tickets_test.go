@@ -119,7 +119,7 @@ func TestTicketStore_GetByStatus(t *testing.T) {
 	store.Add(t2)
 	store.Add(t3)
 
-	backlog := store.GetByStatus(board.StatusBacklog)
+	backlog := store.GetByStatus(board.StatusTodo)
 	if len(backlog) != 2 {
 		t.Errorf("GetByStatus(backlog) returned %d tickets; want 2", len(backlog))
 	}
@@ -175,8 +175,8 @@ func TestTicketStore_CountByStatus(t *testing.T) {
 	store.Add(t2)
 	store.Add(t3)
 
-	if store.CountByStatus(board.StatusBacklog) != 2 {
-		t.Errorf("CountByStatus(backlog) = %d; want 2", store.CountByStatus(board.StatusBacklog))
+	if store.CountByStatus(board.StatusTodo) != 2 {
+		t.Errorf("CountByStatus(backlog) = %d; want 2", store.CountByStatus(board.StatusTodo))
 	}
 
 	if store.CountByStatus(board.StatusDone) != 1 {

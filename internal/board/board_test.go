@@ -135,8 +135,8 @@ func TestNewTicket(t *testing.T) {
 		t.Errorf("ticket.ProjectID = %q; want %q", ticket.ProjectID, projectID)
 	}
 
-	if ticket.Status != StatusBacklog {
-		t.Errorf("ticket.Status = %q; want %q", ticket.Status, StatusBacklog)
+	if ticket.Status != StatusTodo {
+		t.Errorf("ticket.Status = %q; want %q", ticket.Status, StatusTodo)
 	}
 
 	if ticket.AgentStatus != AgentNone {
@@ -232,7 +232,7 @@ func TestTicket_SetStatus(t *testing.T) {
 
 	t.Run("transition to backlog does not set timestamps", func(t *testing.T) {
 		ticket := NewTicket("Test", "project-1")
-		ticket.SetStatus(StatusBacklog)
+		ticket.SetStatus(StatusTodo)
 
 		if ticket.StartedAt != nil {
 			t.Error("StartedAt should remain nil for backlog status")
@@ -259,7 +259,7 @@ func TestTicket_SetStatus(t *testing.T) {
 func TestDefaultColumns(t *testing.T) {
 	columns := DefaultColumns()
 
-	if len(columns) != 3 {
+	if len(columns) != 4 {
 		t.Fatalf("DefaultColumns() returned %d columns; want 3", len(columns))
 	}
 
@@ -268,8 +268,9 @@ func TestDefaultColumns(t *testing.T) {
 		name   string
 		status TicketStatus
 	}{
-		{"backlog", "Backlog", StatusBacklog},
+		{"todo", "Todo", StatusTodo},
 		{"in-progress", "In Progress", StatusInProgress},
+		{"review", "Review", StatusReview},
 		{"done", "Done", StatusDone},
 	}
 
@@ -304,11 +305,14 @@ func TestErrTicketNotFound(t *testing.T) {
 }
 
 func TestTicketStatus_Constants(t *testing.T) {
-	if StatusBacklog != "backlog" {
-		t.Errorf("StatusBacklog = %q; want %q", StatusBacklog, "backlog")
+	if StatusTodo != "todo" {
+		t.Errorf("StatusTodo = %q; want %q", StatusTodo, "todo")
 	}
 	if StatusInProgress != "in_progress" {
 		t.Errorf("StatusInProgress = %q; want %q", StatusInProgress, "in_progress")
+	}
+	if StatusReview != "review" {
+		t.Errorf("StatusReview = %q; want %q", StatusReview, "review")
 	}
 	if StatusDone != "done" {
 		t.Errorf("StatusDone = %q; want %q", StatusDone, "done")
