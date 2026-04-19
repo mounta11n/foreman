@@ -16,6 +16,7 @@ import (
 	"github.com/techdufus/openkanban/internal/agent"
 	"github.com/techdufus/openkanban/internal/board"
 	"github.com/techdufus/openkanban/internal/config"
+	"github.com/techdufus/openkanban/internal/diff"
 	"github.com/techdufus/openkanban/internal/git"
 	"github.com/techdufus/openkanban/internal/project"
 	"github.com/techdufus/openkanban/internal/terminal"
@@ -40,6 +41,7 @@ const (
 	ModeSpawning      Mode = "SPAWNING"
 	ModeFilter        Mode = "FILTER"
 	ModeCreateProject Mode = "NEW_PROJECT"
+	ModeDiffView      Mode = "DIFF"
 )
 
 const (
@@ -137,6 +139,9 @@ type Model struct {
 
 	statusWatcher  *board.StatusWatcher
 	statusWatchers map[board.TicketID]*board.StatusWatcher
+
+	diffViewer         *diff.DiffViewer
+	diffViewerTicketID board.TicketID
 }
 
 func NewModel(cfg *config.Config, globalStore *project.GlobalTicketStore, projectRegistry *project.ProjectRegistry, agentMgr *agent.Manager, opencodeServer *agent.OpencodeServer, filterProjectID string, updateChecker *update.Checker) *Model {
@@ -375,6 +380,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				pane.SetSize(m.width, m.height-2)
 			}
 		}
+		if m.diffViewer != nil {
+			m.diffViewer.SetSize(m.width, m.height-2)
+		}
 		return m, nil
 
 	case tea.MouseMsg:
@@ -383,6 +391,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.mode == ModeAgentView {
 			return m.handleAgentViewMouse(msg)
+		}
+		if m.mode == ModeDiffView {
+			return m.handleDiffViewMouse(msg)
 		}
 		if m.mode == ModeCreateTicket || m.mode == ModeEditTicket {
 			return m.handleTicketFormMouse(msg)
@@ -462,6 +473,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case statusChangedMsg:
 		return m.handleStatusChanged(msg)
+
+	case diffLoadedMsg:
+		m.diffViewer = msg.viewer
+		m.mode = ModeDiffView
+		return m, nil
 	}
 
 	return m, nil
@@ -520,6 +536,8 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleFilterMode(msg)
 	case ModeCreateProject:
 		return m.handleCreateProjectMode(msg)
+	case ModeDiffView:
+		return m.handleDiffViewMode(msg)
 	}
 
 	return m, nil
@@ -571,8 +589,16 @@ func (m *Model) handleNormalMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "e":
 		return m.editTicket()
 	case "enter":
+		ticket := m.selectedTicket()
+		if ticket != nil && ticket.Status == board.StatusReview {
+			return m.openDiffView()
+		}
 		return m.attachToAgent()
 	case "d":
+		ticket := m.selectedTicket()
+		if ticket != nil && ticket.Status == board.StatusReview {
+			return m.openDiffView()
+		}
 		return m.confirmDeleteTicket()
 	case " ":
 		return m.quickMoveTicket()
@@ -2797,8 +2823,80 @@ type statusChangedMsg struct {
 	hasQuestions bool
 }
 
+type diffLoadedMsg struct {
+	viewer *diff.DiffViewer
+}
+
 func tickAgentStatus(d time.Duration) tea.Cmd {
 	return tea.Tick(d, func(t time.Time) tea.Msg {
 		return agentStatusMsg(t)
 	})
+}
+
+func (m *Model) openDiffView() (tea.Model, tea.Cmd) {
+	ticket := m.selectedTicket()
+	if ticket == nil {
+		m.notify("No ticket selected")
+		return m, nil
+	}
+
+	worktreePath := ticket.WorktreePath
+	if worktreePath == "" {
+		m.notify("No worktree for this ticket")
+		return m, nil
+	}
+
+	baseRef := ticket.BaseBranch
+	if baseRef == "" {
+		baseRef = "main"
+	}
+
+	m.diffViewerTicketID = ticket.ID
+
+	return m, func() tea.Msg {
+		diffSize, sizeErr := diff.DiffSize(worktreePath, baseRef)
+		if sizeErr != nil {
+			return diffLoadedMsg{viewer: diff.NewDiffViewerError(sizeErr.Error())}
+		}
+
+		files, loadErr := diff.LoadDiff(worktreePath, baseRef)
+		if loadErr != nil {
+			return diffLoadedMsg{viewer: diff.NewDiffViewerError(loadErr.Error())}
+		}
+
+		viewer := diff.NewDiffViewer(files, baseRef, worktreePath, diffSize)
+		viewer.SetSize(m.width, m.height-2)
+		return diffLoadedMsg{viewer: viewer}
+	}
+}
+
+func (m *Model) handleDiffViewMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc", "q":
+		m.mode = ModeNormal
+		m.diffViewer = nil
+		m.diffViewerTicketID = ""
+		return m, nil
+	}
+
+	if m.diffViewer != nil {
+		m.diffViewer.HandleKey(msg.String())
+		m.diffViewer.SetSize(m.width, m.height-2)
+	}
+	return m, nil
+}
+
+func (m *Model) handleDiffViewMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if m.diffViewer == nil {
+		return m, nil
+	}
+
+	switch msg.Button {
+	case tea.MouseButtonWheelUp:
+		m.diffViewer.HandleKey("k")
+	case tea.MouseButtonWheelDown:
+		m.diffViewer.HandleKey("j")
+	}
+
+	return m, nil
 }
