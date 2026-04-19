@@ -2,7 +2,7 @@
 title: "Phase 2 — Diff-View im Review-Modus"
 depends_on:
   - 04-review-column
-status: proposed
+status: done
 ---
 
 # Phase 2 — Diff-View
@@ -78,12 +78,12 @@ Im Review-Modus einen integrierten, nativen Diff-Viewer zeigen, der die
 
 ## Akzeptanzkriterien
 
-- [ ] In Review-Spalte öffnet `d`/`enter` den Diff-Viewer.
-- [ ] Dateiliste zeigt alle veränderten Dateien des Worktrees vs.
+- [x] In Review-Spalte öffnet `d`/`enter` den Diff-Viewer.
+- [x] Dateiliste zeigt alle veränderten Dateien des Worktrees vs.
       `base`.
-- [ ] Adds/Dels sind farbig, scrollbar, Hunk-Navigation funktioniert.
-- [ ] Rückkehr zum Board per `esc` ohne State-Verlust.
-- [ ] Diff-Fehler (kein Worktree, kein Base-Ref) werden als lesbare
+- [x] Adds/Dels sind farbig, scrollbar, Hunk-Navigation funktioniert.
+- [x] Rückkehr zum Board per `esc` ohne State-Verlust.
+- [x] Diff-Fehler (kein Worktree, kein Base-Ref) werden als lesbare
       Fehlermeldung angezeigt, die App crasht nicht.
 
 ## Out of scope

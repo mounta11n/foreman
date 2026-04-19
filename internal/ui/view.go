@@ -10,6 +10,7 @@ import (
 
 	"github.com/techdufus/openkanban/internal/board"
 	"github.com/techdufus/openkanban/internal/config"
+	"github.com/techdufus/openkanban/internal/diff"
 )
 
 func (m *Model) View() string {
@@ -34,6 +35,10 @@ func (m *Model) View() string {
 
 	if m.mode == ModeAgentView && m.focusedPane != "" {
 		return m.renderAgentView()
+	}
+
+	if m.mode == ModeDiffView && m.diffViewer != nil {
+		return m.renderDiffView()
 	}
 
 	var b strings.Builder
@@ -582,6 +587,7 @@ func (m *Model) renderStatusBar() string {
 		ModeConfirm:       {"!", m.colors.err},
 		ModeFilter:        {"/", m.colors.info},
 		ModeCreateProject: {"📁", m.colors.success},
+		ModeDiffView:      {"☰", m.colors.secondary},
 	}
 	cfg := modeConfigs[m.mode]
 	if cfg.bg == "" {
@@ -650,6 +656,12 @@ func (m *Model) contextualHints(hintStyle lipgloss.Style, sep string) string {
 		return hintStyle.Render("Ctrl+G") + m.dimStyle().Render(" back to board") + sep +
 			m.dimStyle().Render("Shift+click to select text")
 
+	case ModeDiffView:
+		return hintStyle.Render("j/k") + m.dimStyle().Render(" scroll") + sep +
+			hintStyle.Render("]h/[h") + m.dimStyle().Render(" hunks") + sep +
+			hintStyle.Render("Tab") + m.dimStyle().Render(" files") + sep +
+			hintStyle.Render("Esc") + m.dimStyle().Render(" back")
+
 	case ModeNormal:
 		if m.sidebarFocused {
 			return hintStyle.Render("j/k") + m.dimStyle().Render(" navigate") + sep +
@@ -673,6 +685,12 @@ func (m *Model) contextualHints(hintStyle lipgloss.Style, sep string) string {
 			}
 			if ticket.Status == board.StatusInProgress {
 				return hintStyle.Render("s") + m.dimStyle().Render(" spawn agent") + sep +
+					hintStyle.Render("Space") + m.dimStyle().Render(" move") + sep +
+					hintStyle.Render("e") + m.dimStyle().Render(" edit") + sep +
+					hintStyle.Render("?") + m.dimStyle().Render(" help")
+			}
+			if ticket.Status == board.StatusReview {
+				return hintStyle.Render("d/Enter") + m.dimStyle().Render(" diff") + sep +
 					hintStyle.Render("Space") + m.dimStyle().Render(" move") + sep +
 					hintStyle.Render("e") + m.dimStyle().Render(" edit") + sep +
 					hintStyle.Render("?") + m.dimStyle().Render(" help")
@@ -1130,6 +1148,57 @@ func (m *Model) renderAgentView() string {
 	}
 
 	b.WriteString(pane.View())
+
+	return b.String()
+}
+
+func (m *Model) renderDiffView() string {
+	if m.diffViewer == nil {
+		return ""
+	}
+
+	ticket, _ := m.globalStore.Get(m.diffViewerTicketID)
+
+	breadcrumbStyle := lipgloss.NewStyle().Foreground(m.colors.muted)
+	titleStyle := lipgloss.NewStyle().
+		Foreground(m.colors.primary).
+		Bold(true)
+
+	title := "Diff"
+	if ticket != nil {
+		title = ticket.Title
+	}
+
+	header := breadcrumbStyle.Render("Board → Review → ") + titleStyle.Render(title)
+
+	keyStyle := lipgloss.NewStyle().Foreground(m.colors.info)
+	hints := keyStyle.Render("Esc") + m.dimStyle().Render(" back")
+
+	spacing := m.width - lipgloss.Width(header) - lipgloss.Width(hints)
+	spacing = max(spacing, 0)
+
+	var b strings.Builder
+	b.WriteString(header)
+	b.WriteString(strings.Repeat(" ", spacing))
+	b.WriteString(hints)
+	b.WriteString("\n")
+
+	colors := diff.UiColors{
+		Base:      m.colors.base,
+		Surface:   m.colors.surface,
+		Overlay:   m.colors.overlay,
+		Text:      m.colors.text,
+		Subtext:   m.colors.subtext,
+		Muted:     m.colors.muted,
+		Primary:   m.colors.primary,
+		Secondary: m.colors.secondary,
+		Success:   m.colors.success,
+		Warning:   m.colors.warning,
+		Error:     m.colors.err,
+		Info:      m.colors.info,
+	}
+
+	b.WriteString(m.diffViewer.View(colors))
 
 	return b.String()
 }
