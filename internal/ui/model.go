@@ -18,6 +18,7 @@ import (
 	"github.com/techdufus/openkanban/internal/config"
 	"github.com/techdufus/openkanban/internal/diff"
 	"github.com/techdufus/openkanban/internal/git"
+	"github.com/techdufus/openkanban/internal/notify"
 	"github.com/techdufus/openkanban/internal/project"
 	"github.com/techdufus/openkanban/internal/terminal"
 	"github.com/techdufus/openkanban/internal/update"
@@ -142,6 +143,9 @@ type Model struct {
 
 	diffViewer         *diff.DiffViewer
 	diffViewerTicketID board.TicketID
+
+	reviewedTickets      map[board.TicketID]bool
+	reviewCountIndicator bool
 }
 
 func NewModel(cfg *config.Config, globalStore *project.GlobalTicketStore, projectRegistry *project.ProjectRegistry, agentMgr *agent.Manager, opencodeServer *agent.OpencodeServer, filterProjectID string, updateChecker *update.Checker) *Model {
@@ -230,6 +234,7 @@ func NewModel(cfg *config.Config, globalStore *project.GlobalTicketStore, projec
 		hoverTicket:      -1,
 		updateChecker:    updateChecker,
 		statusWatchers:   make(map[board.TicketID]*board.StatusWatcher),
+		reviewedTickets:  make(map[board.TicketID]bool),
 	}
 	if filterProjectID != "" {
 		m.filterProjectIDs[filterProjectID] = true
@@ -905,6 +910,10 @@ func (m *Model) dropTicket() (tea.Model, tea.Cmd) {
 
 	ticket := tickets[m.dragSourceTicket]
 	targetStatus := m.columns[m.dragTargetColumn].Status
+
+	if ticket.Status == board.StatusReview && targetStatus != board.StatusReview {
+		m.clearReviewNotification(ticket.ID)
+	}
 
 	if targetStatus == board.StatusInProgress && ticket.WorktreePath == "" {
 		if ticket.UseWorktree {
@@ -2078,6 +2087,10 @@ func (m *Model) quickMoveTicket() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if ticket.Status == board.StatusReview && nextStatus != board.StatusReview {
+		m.clearReviewNotification(ticket.ID)
+	}
+
 	if nextStatus == board.StatusInProgress && ticket.WorktreePath == "" {
 		if ticket.UseWorktree {
 			if err := m.setupWorktree(ticket); err != nil {
@@ -2110,6 +2123,10 @@ func (m *Model) quickMoveTicketBackward() (tea.Model, tea.Cmd) {
 	prevStatus := m.previousStatus(ticket.Status)
 	if prevStatus == ticket.Status {
 		return m, nil
+	}
+
+	if ticket.Status == board.StatusReview && prevStatus != board.StatusReview {
+		m.clearReviewNotification(ticket.ID)
 	}
 
 	m.globalStore.Move(ticket.ID, prevStatus)
@@ -2573,12 +2590,69 @@ func (m *Model) handleStatusChanged(msg statusChangedMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if msg.newStatus != "" {
+		if msg.prevStatus == board.StatusReview && msg.newStatus != board.StatusReview {
+			delete(m.reviewedTickets, ticket.ID)
+			if m.reviewTicketCount() == 0 {
+				m.reviewCountIndicator = false
+			}
+		}
+
 		m.globalStore.Move(ticket.ID, msg.newStatus)
 		m.refreshColumnTickets()
 		m.notify("Moved to " + string(msg.newStatus))
+
+		if msg.newStatus == board.StatusReview {
+			return m, m.handleReviewTransition(ticket)
+		}
 	}
 
 	return m, nil
+}
+
+func (m *Model) handleReviewTransition(ticket *board.Ticket) tea.Cmd {
+	if m.reviewedTickets[ticket.ID] {
+		return nil
+	}
+
+	m.reviewedTickets[ticket.ID] = true
+	m.reviewCountIndicator = true
+
+	summary := ticket.Title
+	if len(summary) > 50 {
+		summary = summary[:47] + "..."
+	}
+
+	if m.config.Notifications.Desktop {
+		return func() tea.Msg {
+			notify.Send(notify.NotificationEvent{
+				TaskID:  string(ticket.ID),
+				Kind:    notify.NotificationReview,
+				Summary: summary,
+			})
+			return nil
+		}
+	}
+
+	return nil
+}
+
+func (m *Model) reviewTicketCount() int {
+	count := 0
+	for _, tickets := range m.columnTickets {
+		for _, t := range tickets {
+			if t.Status == board.StatusReview {
+				count++
+			}
+		}
+	}
+	return count
+}
+
+func (m *Model) clearReviewNotification(ticketID board.TicketID) {
+	delete(m.reviewedTickets, ticketID)
+	if m.reviewTicketCount() == 0 {
+		m.reviewCountIndicator = false
+	}
 }
 
 func (m *Model) checkForStatusChanges() tea.Cmd {
@@ -2590,9 +2664,11 @@ func (m *Model) checkForStatusChanges() tea.Cmd {
 			}
 			if newStatus != "" && newStatus != watcher.LastStatus {
 				hasQuestions := board.ExtractQuestionsFromContent(watcher.Path())
+				prevStatus := watcher.LastStatus
 				watcher.LastStatus = newStatus
 				return statusChangedMsg{
 					ticketID:     ticketID,
+					prevStatus:   prevStatus,
 					newStatus:    newStatus,
 					hasQuestions: hasQuestions,
 				}
@@ -2819,6 +2895,7 @@ type spawnErrorMsg struct {
 
 type statusChangedMsg struct {
 	ticketID     board.TicketID
+	prevStatus   board.TicketStatus
 	newStatus    board.TicketStatus
 	hasQuestions bool
 }

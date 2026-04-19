@@ -158,13 +158,14 @@ func DetectAvailableAgent(agents map[string]AgentConfig) string {
 
 // Config holds the global application configuration
 type Config struct {
-	Defaults BoardSettings          `json:"defaults"`
-	Agents   map[string]AgentConfig `json:"agents"`
-	UI       UIConfig               `json:"ui"`
-	Cleanup  CleanupSettings        `json:"cleanup"`
-	Behavior BehaviorSettings       `json:"behavior"`
-	Opencode OpencodeSettings       `json:"opencode"`
-	Keys     map[string]string      `json:"keys,omitempty"`
+	Defaults      BoardSettings          `json:"defaults"`
+	Agents        map[string]AgentConfig `json:"agents"`
+	UI            UIConfig               `json:"ui"`
+	Cleanup       CleanupSettings        `json:"cleanup"`
+	Behavior      BehaviorSettings       `json:"behavior"`
+	Opencode      OpencodeSettings       `json:"opencode"`
+	Notifications NotificationsSettings  `json:"notifications"`
+	Keys          map[string]string      `json:"keys,omitempty"`
 }
 
 // OpencodeSettings controls OpenCode server integration
@@ -219,6 +220,11 @@ type CleanupSettings struct {
 // BehaviorSettings controls application behavior preferences
 type BehaviorSettings struct {
 	ConfirmQuitWithAgents bool `json:"confirm_quit_with_agents"` // Prompt before quitting with running agents
+}
+
+// NotificationsSettings controls notification behavior
+type NotificationsSettings struct {
+	Desktop bool `json:"desktop"` // Enable macOS desktop notifications (default: true on Darwin)
 }
 
 func defaultAgents() map[string]AgentConfig {
@@ -299,6 +305,9 @@ func DefaultConfig() *Config {
 			ServerPort:     4096,
 			PollInterval:   1,
 			StartupTimeout: 10,
+		},
+		Notifications: NotificationsSettings{
+			Desktop: true,
 		},
 	}
 }
