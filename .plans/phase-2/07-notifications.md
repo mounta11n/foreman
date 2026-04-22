@@ -2,7 +2,7 @@
 title: "Phase 2 — Benachrichtigungen (TUI + macOS Desktop)"
 depends_on:
   - 04-review-column
-status: proposed
+status: done
 ---
 
 # Phase 2 — Benachrichtigungen

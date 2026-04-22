@@ -101,7 +101,25 @@ func (m *Model) renderHeader() string {
 		stats = m.dimStyle().Render(fmt.Sprintf("%d projects, %d tickets", projectCount, ticketCount))
 	}
 
-	left := lipgloss.JoinHorizontal(lipgloss.Center, logo, "  ", filterSection, "  ", stats)
+	var reviewIndicator string
+	if m.reviewCountIndicator {
+		reviewCount := m.reviewTicketCount()
+		if reviewCount > 0 {
+			reviewBadge := lipgloss.NewStyle().
+				Foreground(m.colors.base).
+				Background(m.colors.secondary).
+				Bold(true).
+				Padding(0, 1).
+				Render(fmt.Sprintf("🔍 %d", reviewCount))
+			reviewIndicator = reviewBadge
+		}
+	}
+
+	left := lipgloss.JoinHorizontal(lipgloss.Center, logo)
+	if reviewIndicator != "" {
+		left = lipgloss.JoinHorizontal(lipgloss.Center, logo, "  ", reviewIndicator)
+	}
+	left = lipgloss.JoinHorizontal(lipgloss.Center, left, "  ", filterSection, "  ", stats)
 
 	workingCount, waitingCount, idleCount := 0, 0, 0
 	for ticketID, pane := range m.panes {
@@ -260,6 +278,17 @@ func (m *Model) renderColumn(col board.Column, tickets []*board.Ticket, isActive
 		}
 	}
 
+	var reviewBadge string
+	if col.Status == board.StatusReview && m.reviewCountIndicator && len(tickets) > 0 {
+		badgeStyle := lipgloss.NewStyle().
+			Foreground(m.colors.base).
+			Background(m.colors.secondary).
+			Bold(true).
+			Padding(0, 1).
+			MarginLeft(1)
+		reviewBadge = badgeStyle.Render("●")
+	}
+
 	header := lipgloss.NewStyle().
 		Foreground(headerColor).
 		Bold(true).
@@ -267,7 +296,7 @@ func (m *Model) renderColumn(col board.Column, tickets []*board.Ticket, isActive
 
 	count := countStyle.Render(" " + countText)
 
-	headerLine := header + count
+	headerLine := header + count + reviewBadge
 
 	visibleCount := m.visibleTicketCount()
 	endIdx := min(ticketOffset+visibleCount, len(tickets))
